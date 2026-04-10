@@ -1,65 +1,138 @@
-import Image from "next/image";
+"use client";
+
+import {
+  Component,
+  type ErrorInfo,
+  type ReactNode,
+  Suspense,
+  useEffect,
+} from "react";
+
+import dynamic from "next/dynamic";
+import { TopBar } from "@/components/ui/TopBar";
+import { SetupWizard } from "@/components/ui/SetupWizard";
+import {
+  useProjectActions,
+  useProjectCount,
+  useProjectStoreInitialized,
+  useSelectedEntity,
+} from "@/hooks/store-selectors";
+import { useJobWatcher } from "@/hooks/use-job-watcher";
+
+// ── Error boundary for dynamic imports ────────────────────────────────────────
+
+class UIErrorBoundary extends Component<
+  { name: string; children: ReactNode },
+  { error: Error | null }
+> {
+  state = { error: null };
+  static getDerivedStateFromError(error: Error) {
+    return { error };
+  }
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    console.error(
+      `[UIErrorBoundary:${this.props.name}]`,
+      error,
+      info.componentStack,
+    );
+  }
+  render() {
+    if (this.state.error) return null; // silent fail — don't crash the whole page
+    return this.props.children;
+  }
+}
+
+// ── Dynamic imports ────────────────────────────────────────────────────────────
+
+const CommandCenter = dynamic(
+  () =>
+    import("@/components/scene/CommandCenter").then((mod) => mod.CommandCenter),
+  { ssr: false },
+);
+const SidePanel = dynamic(
+  () => import("@/components/ui/SidePanel").then((mod) => mod.SidePanel),
+  {
+    ssr: false,
+    loading: () => (
+      <aside className="w-[320px] shrink-0 border-l border-white/[0.05] bg-bg-primary" />
+    ),
+  },
+);
+const ChatOverlay = dynamic(
+  () => import("@/components/ui/ChatOverlay").then((mod) => mod.ChatOverlay),
+  { ssr: false, loading: () => null },
+);
+const ReconReportPanel = dynamic(
+  () =>
+    import("@/components/ui/ReconReportPanel").then(
+      (mod) => mod.ReconReportPanel,
+    ),
+  { ssr: false, loading: () => null },
+);
+const FieldPersonnel = dynamic(
+  () =>
+    import("@/components/ui/FieldPersonnel").then((mod) => mod.FieldPersonnel),
+  { ssr: false, loading: () => null },
+);
 
 export default function Home() {
+  const initialized = useProjectStoreInitialized();
+  const projectCount = useProjectCount();
+  const selectedEntity = useSelectedEntity();
+  const projectsExist = projectCount > 0;
+  const { refreshShadowStatus, refreshMissionsOnly } = useProjectActions();
+  useJobWatcher();
+  const showEntityOverlays = !!selectedEntity;
+  const showMotherbaseOverlays = selectedEntity?.type === "MOTHERBASE";
+
+  // Refresh Shadow status on load, then poll missions
+  useEffect(() => {
+    if (initialized && projectsExist) {
+      refreshShadowStatus();
+
+      // Setup a background poller just for mission updates every 5 seconds
+      // so we reflect IDE and CLI changes too.
+      const poller = setInterval(() => {
+        void refreshMissionsOnly();
+      }, 5000);
+
+      return () => clearInterval(poller);
+    }
+  }, [initialized, projectsExist, refreshMissionsOnly, refreshShadowStatus]);
+
+  // Show setup wizard if no projects registered or not initialized
+  if (!initialized || !projectsExist) {
+    return <SetupWizard />;
+  }
+
   return (
-    <div className="flex min-h-screen items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex min-h-screen w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the page.tsx file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
+    <div className="flex h-screen w-screen flex-col">
+      <TopBar />
+      <div className="flex flex-1 min-h-0">
+        <div className="relative flex-1 h-full overflow-hidden">
+          <UIErrorBoundary name="CommandCenter">
+            <CommandCenter />
+          </UIErrorBoundary>
+          <UIErrorBoundary name="ReconReportPanel">
+            <ReconReportPanel />
+          </UIErrorBoundary>
+          <Suspense fallback={null}>
+            {showMotherbaseOverlays && (
+              <UIErrorBoundary name="ChatOverlay">
+                <ChatOverlay />
+              </UIErrorBoundary>
+            )}
+            {showEntityOverlays && (
+              <UIErrorBoundary name="FieldPersonnel">
+                <FieldPersonnel />
+              </UIErrorBoundary>
+            )}
+          </Suspense>
         </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={16}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
-      </main>
+        <UIErrorBoundary name="SidePanel">
+          <SidePanel />
+        </UIErrorBoundary>
+      </div>
     </div>
   );
 }

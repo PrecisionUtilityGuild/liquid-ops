@@ -1,8 +1,13 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
-  reactCompiler: true,
+  reactCompiler: {
+    compilationMode: "annotation",
+  },
+  serverExternalPackages: [
+    "better-sqlite3",
+    "@precisionutilityguild/liquid-shadow",
+  ],
 };
 
 export default nextConfig;
